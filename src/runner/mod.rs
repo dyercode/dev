@@ -65,11 +65,20 @@ pub fn run_subproject_command(
     log::info!("run_subproject_command {:?}:{}", &command, sub_project);
     cd(cwd)?;
     let sub_path = Path::new(sub_project);
-    let sub_dev_yml = sub_path.join("dev.yml");
-    if sub_path.exists() && sub_dev_yml.exists() {
-        cd(sub_path)?;
-        process_command(command).map_err(|_err| DevError::SubProjectFailed(sub_project.to_owned()))
-    } else {
-        Err(DevError::SubProjectNotFound(sub_project.to_owned()))
+    if !sub_path.is_dir() {
+        return Err(DevError::SubProjectNotFound(sub_project.to_owned()));
     }
+    match sub_path.join("dev.yml").try_exists() {
+        Ok(true) => {}
+        Ok(false) => return Err(DevError::SubProjectConfigNotFound(sub_path.to_owned())),
+        Err(_) => return Err(DevError::SubProjectFailed(sub_project.to_owned())),
+    }
+
+    cd(sub_path)?;
+    process_command(command).map_err(|err| match err {
+        DevError::SubProjectConfigNotFound(path) => {
+            DevError::SubProjectConfigNotFound(sub_path.join(path))
+        }
+        _ => DevError::SubProjectFailed(sub_project.to_owned()),
+    })
 }
