@@ -34,6 +34,31 @@ fn run_subproject_command_nonexistent_directory_returns_subproject_not_found() {
 }
 
 #[test]
+fn run_subproject_command_reports_missing_dev_yml() {
+    let err =
+        dir_locker(|cwd| run_subproject_command(&SubCommand::Build, cwd, "tests")).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "dev.yml was not found in subproject `tests`"
+    );
+}
+
+#[test]
+fn run_subproject_command_reports_missing_dev_yml_in_nested_subproject() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nested");
+    std::fs::create_dir_all(root.join("parent/child")).unwrap();
+    std::fs::write(root.join("parent/dev.yml"), "subprojects: [child]\n").unwrap();
+
+    let err =
+        dir_locker(|_| run_subproject_command(&SubCommand::Build, &root, "parent")).unwrap_err();
+    let child = Path::new("parent").join("child");
+    assert_eq!(
+        err.to_string(),
+        format!("dev.yml was not found in subproject `{}`", child.display())
+    );
+}
+
+#[test]
 fn run_subproject_command_failing_test_returns_subproject_failed() {
     let dev_location = "tests/failing_subproject";
     let res = dir_locker(|cwd| run_subproject_command(&SubCommand::Check, cwd, dev_location));

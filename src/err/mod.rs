@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use thiserror::Error;
 
 use crate::command::SubCommand;
@@ -20,4 +22,6 @@ pub enum DevError {
     SubProjectFailed(String),
     #[error("SubProject not found: `{0}`")]
     SubProjectNotFound(String),
+    #[error("dev.yml was not found in subproject `{0}`")]
+    SubProjectConfigNotFound(PathBuf),
 }
