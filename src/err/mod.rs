@@ -20,4 +20,8 @@ pub enum DevError {
     SubProjectFailed(String),
     #[error("SubProject not found: `{0}`")]
     SubProjectNotFound(String),
+    #[error("Subproject cycle detected at `{0}`")]
+    SubProjectCycle(String),
+    #[error("Subproject `{0}` resolves outside the project root")]
+    SubProjectOutsideRoot(String),
 }

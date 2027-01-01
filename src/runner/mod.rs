@@ -20,7 +20,7 @@ fn run_command(command: &str) -> Result<(), DevError> {
 }
 
 pub fn run_project_commands(sub_command: &SubCommand, commands: Commands) -> Result<(), DevError> {
-    log::info!("run_project_command {:?}:{:?}", &sub_command, &commands);
+    log::info!("run_project_command {:?}:{:?}", sub_command, commands);
     match commands.by_sub_command(sub_command) {
         UserCommand::None => Err(DevError::CommandUndefined(sub_command.clone())),
         UserCommand::Command(cmd) => run_command(&cmd),
@@ -28,20 +28,25 @@ pub fn run_project_commands(sub_command: &SubCommand, commands: Commands) -> Res
     }
 }
 
-fn run_subprojects(command: &SubCommand, sub_projects: Vec<String>) -> Result<(), DevError> {
-    let cwd: PathBuf = cwd()?;
-    for sp in sub_projects {
-        run_subproject_command(command, &cwd, &sp)?;
-    }
-    Ok(())
+fn project_dir(path: &Path) -> Result<PathBuf, DevError> {
+    path.canonicalize()
+        .map_err(|_| DevError::DirectoryManipulationFailed)
 }
 
 pub fn process_command(command: &SubCommand) -> Result<(), DevError> {
+    process_project(command, &project_dir(Path::new("."))?, &mut Vec::new())
+}
+
+fn process_project(
+    command: &SubCommand,
+    project: &Path,
+    ancestors: &mut Vec<PathBuf>,
+) -> Result<(), DevError> {
     log::info!("processing command");
     // todo - put this somewhere better
     let dev_path = Path::new("./dev.yml");
     read_yaml(dev_path).and_then(|root| {
-        log::info!("config: {:?}", &root);
+        log::info!("config: {:?}", root);
         match (root.subprojects, root.commands) {
             (None, None) => Err(DevError::YmlProblem(format!(
                 "{}, no tasks or subprojects present",
@@ -52,7 +57,9 @@ pub fn process_command(command: &SubCommand) -> Result<(), DevError> {
             ))),
             (None, Some(commands)) => run_project_commands(command, commands),
             (Some(sp), Some(commands)) if sp.is_empty() => run_project_commands(command, commands),
-            (Some(sp), _) => run_subprojects(command, sp),
+            (Some(sp), _) => sp
+                .iter()
+                .try_for_each(|name| run_subproject(command, project, name, ancestors)),
         }
     })
 }
@@ -62,14 +69,41 @@ pub fn run_subproject_command(
     cwd: &Path,
     sub_project: &str,
 ) -> Result<(), DevError> {
-    log::info!("run_subproject_command {:?}:{}", &command, sub_project);
-    cd(cwd)?;
-    let sub_path = Path::new(sub_project);
-    let sub_dev_yml = sub_path.join("dev.yml");
-    if sub_path.exists() && sub_dev_yml.exists() {
-        cd(sub_path)?;
-        process_command(command).map_err(|_err| DevError::SubProjectFailed(sub_project.to_owned()))
-    } else {
-        Err(DevError::SubProjectNotFound(sub_project.to_owned()))
+    run_subproject(command, &project_dir(cwd)?, sub_project, &mut Vec::new())
+}
+
+fn run_subproject(
+    command: &SubCommand,
+    cwd: &Path,
+    sub_project: &str,
+    ancestors: &mut Vec<PathBuf>,
+) -> Result<(), DevError> {
+    log::info!("run_subproject_command {:?}:{}", command, sub_project);
+    let root = ancestors.first().map_or(cwd, PathBuf::as_path);
+    let resolve = |path: PathBuf| {
+        let path = path
+            .canonicalize()
+            .map_err(|_| DevError::SubProjectNotFound(sub_project.to_owned()))?;
+        if !path.starts_with(root) {
+            return Err(DevError::SubProjectOutsideRoot(sub_project.to_owned()));
+        }
+        Ok(path)
+    };
+
+    let sub_path = resolve(cwd.join(sub_project))?;
+    if sub_path == cwd || ancestors.contains(&sub_path) {
+        return Err(DevError::SubProjectCycle(sub_project.to_owned()));
     }
+    resolve(sub_path.join("dev.yml"))?;
+
+    // Only active ancestors are cycles. Siblings may share a subproject.
+    cd(&sub_path)?;
+    ancestors.push(cwd.to_path_buf());
+    let result = process_project(command, &sub_path, ancestors);
+    ancestors.pop();
+    cd(cwd)?;
+    result.map_err(|err| match err {
+        DevError::SubProjectCycle(_) | DevError::SubProjectOutsideRoot(_) => err,
+        _ => DevError::SubProjectFailed(sub_project.to_owned()),
+    })
 }

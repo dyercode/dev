@@ -9,6 +9,10 @@ small tool to standardize builds across projects.
 ## What
 write up a small dev.yml file in the directory you want to build from with the commands to run.
 
+Relative paths in `subprojects` are resolved from the directory containing the current `dev.yml`.
+Subprojects and their configuration files must stay inside the starting project after resolving symlinks.
+Two branches may share a subproject, but a reference back to an active project stops the command with an error.
+
 Very few options/configurations are supported, or planned. Which commands are available, watchers, nested/multi-project, and environments specifications are currently the only things under consideration.
 
 ## How

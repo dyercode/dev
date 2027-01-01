@@ -12,7 +12,7 @@ fn main() -> ExitCode {
     log::info!("start prog");
     let my_command = Cli::parse();
 
-    log::info!("got command: {:?}", &my_command.command);
+    log::info!("got command: {:?}", my_command.command);
     match process_command(&my_command.command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
